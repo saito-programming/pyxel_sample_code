@@ -1,7 +1,6 @@
 import pyxel
 
 def draw():
-    pyxel.load("p.pyxres")
     pyxel.blt(
         80,
         60,
@@ -20,4 +19,6 @@ def update():
         pyxel.quit()
 
 pyxel.init(160, 120, title="Hello Pyxel")
+# pyxel.loadはpyxel.initよりも必ず下で実行
+pyxel.load("p.pyxres")
 pyxel.run(update, draw)
