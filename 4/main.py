@@ -15,10 +15,6 @@ TILE_TO_TYPE = {
     (0, 2): TILE_WALL,
 }
 
-GRAVITY = 0.25
-MAX_FALL_SPEED = 4.0
-
-
 def is_wall(tx: int, ty: int) -> bool:
     """指定したタイル座標のタイルが壁かどうかを判定する。
 
