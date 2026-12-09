@@ -1,72 +1,133 @@
-"""Pyxelを使ったタイルマップ壁判定と重力付きの2D移動サンプル。"""
+"""Pyxelを使ったタイルマップ壁判定と重力付きの2D移動サンプル。
+
+画面サイズやタイルサイズなどの定数定義、タイル衝突判定関数、
+およびプレイヤーの移動・重力落下・描画を管理する `GameController` クラスを含む。
+"""
 
 import pyxel
+
+SCREEN_SIZE_X = 128  # 画面の幅（X方向・ピクセル）
+SCREEN_SIZE_Y = 128  # 画面の高さ（Y方向・ピクセル）
 
 TILE_SIZE = 8  # 1タイルの幅・高さ（ピクセル）
 
 TILE_NONE = 0
-TILE_WALL = 1
+TILE_SOLID = 1
 
 # タイルマップ上のタイル座標(u, v)を論理的なタイル種別にマッピングする
 TILE_TO_TYPE = {
-    (0, 2): TILE_WALL,
+    (0, 2): TILE_SOLID,
 }
 
 GRAVITY = 0.25
 MAX_FALL_SPEED = 4.0
 
 
-def is_wall(tx: int, ty: int) -> bool:
-    """指定したタイル座標のタイルが壁かどうかを判定する。
+def is_solid_tile(tx: int, ty: int) -> bool:
+    """指定したタイル座標のタイルが通行不可タイルかどうかを判定する。
+
+    タイルマップ0の指定位置からタイル座標(u, v)を取得し、
+    `TILE_TO_TYPE` に登録された通行不可タイル（`TILE_SOLID`）と一致するか調べる。
 
     Args:
         tx: タイル単位のX座標。
         ty: タイル単位のY座標。
 
     Returns:
-        壁タイルであれば True、それ以外は False。
+        通行不可タイルであれば True、それ以外は False。
     """
     tile = pyxel.tilemaps[0].pget(tx, ty)
-    if tile in TILE_TO_TYPE:
-        if TILE_TO_TYPE[tile] == TILE_WALL:
-            return True
-    return False
+    return TILE_TO_TYPE.get(tile) == TILE_SOLID
 
 
-def collides_with_wall(tx: int, ty: int) -> bool:
-    """指定したタイル座標へ移動した際に壁と衝突するかを返す。
+def collides_with_wall(sprite_x: float, sprite_y: float, direction: int) -> bool:
+    """指定した向きへ1ピクセル進んだ際に壁と衝突するかを返す。
+
+    スプライトの左右端から1ピクセル先のX座標を求め、
+    スプライトの上端・下端が重なるタイル行に対して通行不可判定を行う。
 
     Args:
-        tx: 移動先のタイルX座標。
-        ty: 移動先のタイルY座標。
+        sprite_x: スプライトの現在X座標（ピクセル）。
+        sprite_y: スプライトの現在Y座標（ピクセル）。
+        direction: 移動方向（-1: 左, 1: 右）。
 
     Returns:
         壁と衝突する場合は True、衝突しない場合は False。
     """
-    return is_wall(tx, ty)
+    if direction < 0:
+        check_x = int(sprite_x) - 1
+    elif direction > 0:
+        check_x = int(sprite_x + TILE_SIZE)
+    else:
+        return False
+
+    # 画面の左端・右端（0〜127）を超える場合は衝突とみなす
+    if check_x < 0 or check_x >= SCREEN_SIZE_X:
+        return True
+
+    tx = check_x // TILE_SIZE
+    top_ty = int(sprite_y) // TILE_SIZE
+    bottom_ty = int(sprite_y + TILE_SIZE - 1) // TILE_SIZE
+
+    return is_solid_tile(tx, top_ty) or is_solid_tile(tx, bottom_ty)
+
+
+def collides_with_floor(sprite_x: float, sprite_y: float, check_y: float) -> bool:
+    """指定したY座標（足元位置）に床タイルがあるかを返す。
+
+    スプライトの左右両端が重なるタイル列を求め、
+    指定されたY座標に対応するタイル行に通行不可タイルがあるか判定する。
+
+    Args:
+        sprite_x: スプライトの現在X座標（ピクセル）。
+        sprite_y: スプライトの現在Y座標（未使用・互換維持用）。
+        check_y: 判定したい足元のY座標（ピクセル）。
+
+    Returns:
+        床タイルと衝突する場合は True、衝突しない場合は False。
+    """
+    _ = sprite_y
+
+    # 画面の上端・下端（0〜127）を超える場合は衝突とみなす
+    if check_y < 0 or check_y >= SCREEN_SIZE_Y:
+        return True
+
+    ty = int(check_y) // TILE_SIZE
+    left_tx = int(sprite_x) // TILE_SIZE
+    right_tx = int(sprite_x + TILE_SIZE - 1) // TILE_SIZE
+
+    return is_solid_tile(left_tx, ty) or is_solid_tile(right_tx, ty)
 
 
 class GameController:
     """ゲームの進行・入力処理・描画を管理するコントローラー。
 
-    プレイヤーの左右移動、重力による落下、壁タイルとの着地判定をまとめて扱う。
+    プレイヤーの左右移動、重力による落下、タイルとの着地判定、
+    およびタイルマップとスプライトの描画をまとめて扱う。
+
+    Attributes:
+        direction: スプライトの描画向き（1: 通常, -1: 水平反転）。
+        x: プレイヤーの現在X座標（ピクセル）。
+        y: プレイヤーの現在Y座標（ピクセル）。
+        vy: プレイヤーの現在の垂直方向速度（ピクセル/フレーム）。
+        on_ground: 地面に接地しているかどうかの真偽値。
     """
 
     def __init__(self):
         """画面やリソースを初期化し、ゲームループを開始する。
 
         プレイヤーの初期座標・向き・落下速度をセットしたうえで、
-        Pyxelのウィンドウ初期化とメインループ実行を行う。
+        Pyxelのウィンドウ初期化、`main.pyxres` の読み込み、
+        および `update` / `draw` によるメインループ実行を行う。
         """
-        self.direction = 1  # スプライトの向き（1: 通常, -1: 水平反転）
-        self.x = 50  # プレイヤーの現在X座標（ピクセル）
-        self.y = 10  # プレイヤーの現在Y座標（ピクセル）
+        self.direction = 1  # スプライトの描画向き（1: 通常, -1: 水平反転）
+        self.x = 50.0  # プレイヤーの現在X座標（ピクセル）
+        self.y = 10.0  # プレイヤーの現在Y座標（ピクセル）
 
-        # 重力の設置
         self.vy = 0.0
         self.on_ground = False
 
-        pyxel.init(128, 128, title="Hello Pyxel")
+        pyxel.init(SCREEN_SIZE_X, SCREEN_SIZE_Y, title="Hello Pyxel")
         pyxel.load("main.pyxres")
         pyxel.run(self.update, self.draw)
 
@@ -74,79 +135,56 @@ class GameController:
         """1フレームごとの入力受付とプレイヤー座標の更新を行う。
 
         左右キーによる移動判定と、重力加算・足元タイルでの着地判定を順に行い、
-        画面の上端・左端を超えないように座標を制限する。
+        着地時にはタイル上端へY座標を補正しつつ、画面の4辺を超えないように制限する。
         """
-
-        # ピクセル座標から現在のタイル座標へ変換する
-        tx = int(self.x) // TILE_SIZE
-        ty = int(self.y) // TILE_SIZE
-
         # 移動先の隣接タイルが壁でなければ1ピクセル進める
-        if pyxel.btn(pyxel.KEY_LEFT) and not collides_with_wall(tx - 1, ty):
-            self.x -= 1
+        # ※元スプライトが左向きの場合は左で1・右で-1、右向きの場合は左で-1・右で1にする
+        if pyxel.btn(pyxel.KEY_LEFT) and not collides_with_wall(self.x, self.y, -1):
+            self.x -= 1.0
             self.direction = 1
-        if pyxel.btn(pyxel.KEY_RIGHT) and not collides_with_wall(tx + 1, ty):
-            self.x += 1
+        if pyxel.btn(pyxel.KEY_RIGHT) and not collides_with_wall(self.x, self.y, 1):
+            self.x += 1.0
             self.direction = -1
 
-        # 画面の左端・上端より外に出ないよう下限を制限し、最新のタイル座標を求める
-        self.x = max(0, self.x)
-        self.y = max(0, self.y)
-        tx = int(self.x) // TILE_SIZE
-        right_tx = int(self.x + TILE_SIZE - 1) // TILE_SIZE
+        self.x = max(0.0, min(float(SCREEN_SIZE_X - TILE_SIZE), self.x))
 
-        # 接地中は重力加速を止め、着地位置の微細な上下揺れを防ぐ
+        # 空中にいる間は重力を加算する
         if not self.on_ground:
             self.vy = min(self.vy + GRAVITY, MAX_FALL_SPEED)
 
-        if self.vy != 0.0 or self.on_ground:
-            if self.vy > 0:
-                fall_speed = self.vy
+        if self.on_ground and self.vy == 0.0:
+            # 接地中は足元の1px下に床が続くか確認し、穴の上に出たら落下へ切り替える
+            foot_y = self.y + TILE_SIZE
+            if not collides_with_floor(self.x, self.y, foot_y):
+                self.on_ground = False
+                self.vy = GRAVITY
+        else:
+            # 落下中は self.vy 分だけ進め、着地したら床タイルの上端に揃える
+            next_y = self.y + self.vy
+            next_foot_y = next_y + TILE_SIZE - 1
+
+            if collides_with_floor(self.x, self.y, next_foot_y):
+                land_ty = int(next_foot_y) // TILE_SIZE
+                self.y = float(land_ty * TILE_SIZE - TILE_SIZE)
+                self.vy = 0.0
+                self.on_ground = True
             else:
-                # 接地中でも足元（スプライト底面の1px下）に床が続くか確認する
-                fall_speed = GRAVITY
+                self.y = next_y
+                self.on_ground = False
 
-            next_y = self.y + fall_speed
-
-            if self.on_ground and self.vy == 0.0:
-                # 接地中はスプライト底面の1px下にあるタイル行を見て、穴の上に出たら落下へ切り替える
-                check_ty = int(self.y + TILE_SIZE) // TILE_SIZE
-                if collides_with_wall(tx, check_ty) or collides_with_wall(
-                    right_tx, check_ty
-                ):
-                    self.y = float(check_ty * TILE_SIZE - TILE_SIZE)
-                    self.vy = 0.0
-                    self.on_ground = True
-                else:
-                    self.y = next_y
-                    self.on_ground = False
-            else:
-                # 落下中はスプライト底面（next_y + TILE_SIZE - 1）が入るタイル行を左右両端で確認する
-                foot_ty = int(next_y + TILE_SIZE - 1) // TILE_SIZE
-                if collides_with_wall(tx, foot_ty) or collides_with_wall(
-                    right_tx, foot_ty
-                ):
-                    # 衝突タイルの上端に底面を揃え、地面から浮いたりめり込んだりしないようにする
-                    self.y = float(foot_ty * TILE_SIZE - TILE_SIZE)
-                    self.vy = 0.0
-                    self.on_ground = True
-                else:
-                    self.y = next_y
-                    self.on_ground = False
-
-        # 重力移動後も画面の上端・左端を超えないように制限する
-        self.x = max(0, self.x)
-        self.y = max(0, self.y)
+        # 画面の4辺（0〜128 - TILE_SIZE）からはみ出さないように制限する
+        self.x = max(0.0, min(float(SCREEN_SIZE_X - TILE_SIZE), self.x))
+        self.y = max(0.0, min(float(SCREEN_SIZE_Y - TILE_SIZE), self.y))
 
     def draw(self):
         """1フレームごとの画面描画を行う。
 
-        背景をクリアしたあと、プレイヤーのスプライトとタイルマップを順番に描画する。
+        背景クリア後、タイルマップを先に描画し、その上に透過色（カラー0）を指定した
+        プレイヤーのスプライトを重ねて描画する。
         """
         pyxel.cls(0)
-        # 後に描画したものが手前に重なるため、タイルマップを先に描く構成にする場合は順序に注意する
-        pyxel.blt(self.x, self.y, 0, 16, 0, self.direction * 8, 8)
-        pyxel.bltm(0, 0, 0, 0, 0, 128, 128, 0)
+        pyxel.bltm(0, 0, 0, 0, 0, SCREEN_SIZE_X, SCREEN_SIZE_Y, 0)
+        pyxel.blt(self.x, self.y, 0, 16, 0, self.direction * TILE_SIZE, TILE_SIZE, 0)
 
 
 GameController()
