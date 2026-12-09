@@ -78,8 +78,8 @@ class GameController:
         """
 
         # ピクセル座標から現在のタイル座標へ変換する
-        tx = self.x // TILE_SIZE
-        ty = self.y // TILE_SIZE
+        tx = int(self.x) // TILE_SIZE
+        ty = int(self.y) // TILE_SIZE
 
         # 移動先の隣接タイルが壁でなければ1ピクセル進める
         if pyxel.btn(pyxel.KEY_LEFT) and not collides_with_wall(tx - 1, ty):
@@ -89,10 +89,15 @@ class GameController:
             self.x += 1
             self.direction = -1
 
+        # 画面の左端・上端より外に出ないよう下限を制限し、最新のタイル座標を求める
+        self.x = max(0, self.x)
+        self.y = max(0, self.y)
+        tx = int(self.x) // TILE_SIZE
+        right_tx = int(self.x + TILE_SIZE - 1) // TILE_SIZE
+
         # 接地中は重力加速を止め、着地位置の微細な上下揺れを防ぐ
         if not self.on_ground:
             self.vy = min(self.vy + GRAVITY, MAX_FALL_SPEED)
-            self.on_ground = False
 
         if self.vy != 0.0 or self.on_ground:
             if self.vy > 0:
@@ -104,20 +109,23 @@ class GameController:
             next_y = self.y + fall_speed
 
             if self.on_ground and self.vy == 0.0:
-                # 接地中は床タイルの上端（例: y=32）に接しているため、底面の1px下（y=40 -> ty=5）を見て床の有無を判定する
+                # 接地中はスプライト底面の1px下にあるタイル行を見て、穴の上に出たら落下へ切り替える
                 check_ty = int(self.y + TILE_SIZE) // TILE_SIZE
-                if collides_with_wall(tx, check_ty):
+                if collides_with_wall(tx, check_ty) or collides_with_wall(
+                    right_tx, check_ty
+                ):
                     self.y = float(check_ty * TILE_SIZE - TILE_SIZE)
                     self.vy = 0.0
                     self.on_ground = True
                 else:
-                    # 足元に床がなくなったら落下状態へ切り替える
                     self.y = next_y
                     self.on_ground = False
             else:
-                # 落下中はスプライト底面（next_y + TILE_SIZE - 1）が入るタイル行を調べる
+                # 落下中はスプライト底面（next_y + TILE_SIZE - 1）が入るタイル行を左右両端で確認する
                 foot_ty = int(next_y + TILE_SIZE - 1) // TILE_SIZE
-                if collides_with_wall(tx, foot_ty):
+                if collides_with_wall(tx, foot_ty) or collides_with_wall(
+                    right_tx, foot_ty
+                ):
                     # 衝突タイルの上端に底面を揃え、地面から浮いたりめり込んだりしないようにする
                     self.y = float(foot_ty * TILE_SIZE - TILE_SIZE)
                     self.vy = 0.0
@@ -126,7 +134,7 @@ class GameController:
                     self.y = next_y
                     self.on_ground = False
 
-        # 画面の左端・上端より外に出ないよう下限を制限する
+        # 重力移動後も画面の上端・左端を超えないように制限する
         self.x = max(0, self.x)
         self.y = max(0, self.y)
 
