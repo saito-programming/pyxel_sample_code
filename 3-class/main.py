@@ -3,7 +3,8 @@ import pyxel
 rabbit_x = 80
 rabbit_y = 60
 
-def draw():
+class GameConstoller():
+    def draw(self):
     # 背景黒で上書き
     pyxel.cls(0)
     
