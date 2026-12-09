@@ -143,12 +143,12 @@ class GameController:
     def draw(self):
         """1フレームごとの画面描画を行う。
 
-        背景をクリアしたあと、プレイヤーのスプライトとタイルマップを順番に描画する。
+        背景クリア後、タイルマップを先に描画し、その上に透過色（カラー0）を指定した
+        プレイヤーのスプライトを重ねて描画する。
         """
         pyxel.cls(0)
-        # 後に描画したものが手前に重なるため、タイルマップを先に描く構成にする場合は順序に注意する
-        pyxel.blt(self.x, self.y, 0, 16, 0, self.direction * 8, 8)
         pyxel.bltm(0, 0, 0, 0, 0, SCREEN_SIZE_X, SCREEN_SIZE_Y, 0)
+        pyxel.blt(self.x, self.y, 0, 16, 0, self.direction * TILE_SIZE, TILE_SIZE, 0)
 
 
 GameController()
