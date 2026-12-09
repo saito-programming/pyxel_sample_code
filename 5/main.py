@@ -92,27 +92,39 @@ class GameController:
         # 接地中は重力加速を止め、着地位置の微細な上下揺れを防ぐ
         if not self.on_ground:
             self.vy = min(self.vy + GRAVITY, MAX_FALL_SPEED)
+            self.on_ground = False
 
-        if self.vy != 0.0 or not self.on_ground:
+        if self.vy != 0.0 or self.on_ground:
             if self.vy > 0:
                 fall_speed = self.vy
             else:
-                # 接地中でも足元に床タイルが続くか確認するため、1ステップ分下を仮判定する
+                # 接地中でも足元（スプライト底面の1px下）に床が続くか確認する
                 fall_speed = GRAVITY
 
             next_y = self.y + fall_speed
-            # スプライト底面（next_y + TILE_SIZE - 1）がどのタイル行に入るかを求める
-            foot_ty = int(next_y + TILE_SIZE - 1) // TILE_SIZE
 
-            if collides_with_wall(tx, foot_ty):
-                # 衝突タイルの上端に底面を揃え、地面から浮いたりめり込んだりしないようにする
-                self.y = float(foot_ty * TILE_SIZE - TILE_SIZE)
-                self.vy = 0.0
-                self.on_ground = True
+            if self.on_ground and self.vy == 0.0:
+                # 接地中は床タイルの上端（例: y=32）に接しているため、底面の1px下（y=40 -> ty=5）を見て床の有無を判定する
+                check_ty = int(self.y + TILE_SIZE) // TILE_SIZE
+                if collides_with_wall(tx, check_ty):
+                    self.y = float(check_ty * TILE_SIZE - TILE_SIZE)
+                    self.vy = 0.0
+                    self.on_ground = True
+                else:
+                    # 足元に床がなくなったら落下状態へ切り替える
+                    self.y = next_y
+                    self.on_ground = False
             else:
-                # 足元に床がなくなったら落下状態へ切り替える
-                self.y = next_y
-                self.on_ground = False
+                # 落下中はスプライト底面（next_y + TILE_SIZE - 1）が入るタイル行を調べる
+                foot_ty = int(next_y + TILE_SIZE - 1) // TILE_SIZE
+                if collides_with_wall(tx, foot_ty):
+                    # 衝突タイルの上端に底面を揃え、地面から浮いたりめり込んだりしないようにする
+                    self.y = float(foot_ty * TILE_SIZE - TILE_SIZE)
+                    self.vy = 0.0
+                    self.on_ground = True
+                else:
+                    self.y = next_y
+                    self.on_ground = False
 
         # 画面の左端・上端より外に出ないよう下限を制限する
         self.x = max(0, self.x)
